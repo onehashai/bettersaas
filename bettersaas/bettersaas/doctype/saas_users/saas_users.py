@@ -25,16 +25,6 @@ def get_stock_sites():
 
 
 @frappe.whitelist(allow_guest=True)
-def check_user_name_and_password(site_name, email, password):
-    try:
-        conn = FrappeClient("http://" + site_name, email, password)
-        if conn:
-            return "VALID"
-    except Exception as e:
-        return "INVALID"
-
-
-@frappe.whitelist(allow_guest=True)
 def get_user_sites(email):
     if not email:
         return

@@ -1,17 +1,32 @@
 import frappe
 
 @frappe.whitelist(allow_guest=True, methods=("GET",))
-def mark_email_as_seen(recipient_email: str, reference_name: str, reference_doctype: str, communication_name: str | None = None):  
-	from werkzeug.wrappers import Response
-	frappe.request.after_response.add(lambda: _mark_email_as_opened(recipient_email, reference_name, reference_doctype, communication_name))
-	pixel = b"GIF89a\x01\x00\x01\x00\x80\x01\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+def mark_email_as_seen(
+    recipient_email: str | None = None,
+    reference_name: str | None = None,
+    reference_doctype: str | None = None,
+    communication_name: str | None = None,
+    name: str | None = None,
+):
+    from frappe.core.doctype.communication.email import mark_email_as_seen as mark_standard_email_as_seen
+    from frappe.utils.verified_command import verify_request
+    from werkzeug.wrappers import Response
 
-	response = Response()
-	response.mimetype = "image/gif"
-	response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-	response.headers["Expires"] = "Thu, 01 Jan 1970 00:00:00 GMT"
-	response.data = pixel
-	return response
+    if name:
+        return mark_standard_email_as_seen(name)
+
+    if recipient_email and communication_name and verify_request():
+        frappe.request.after_response.add(
+            lambda: _mark_email_as_opened(recipient_email, reference_name, reference_doctype, communication_name)
+        )
+
+    pixel = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+    return Response(
+        pixel,
+        mimetype="image/gif",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate", "Expires": "Thu, 01 Jan 1970 00:00:00 GMT"},
+    )
+
 
 def _mark_email_as_opened(recipient_email, reference_name, reference_doctype, communication_name):
 	try:
@@ -87,6 +102,7 @@ def make(
 	send_after=None,
 	print_language=None,
 	now=False,
+	in_reply_to=None,
 	**kwargs,
 ) -> dict[str, str]:
     """Make a new communication. Checks for email permissions for specified Document.
@@ -118,8 +134,13 @@ def make(
 			category=DeprecationWarning,
 		)
 
-    if doctype and name and not frappe.has_permission(doctype=doctype, ptype="email", doc=name):
-        raise frappe.PermissionError(f"You are not allowed to send emails related to: {doctype} {name}")
+    if not frappe.permissions.is_system_user():
+        frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+
+    if doctype and name:
+        frappe.has_permission(doctype, doc=name, ptype="email", throw=True)
+    else:
+        frappe.has_permission("Communication", ptype="create", throw=True)
 
     return _make(
 		doctype=doctype,
@@ -146,6 +167,7 @@ def make(
 		send_after=send_after,
 		print_language=print_language,
 		now=now,
+		in_reply_to=in_reply_to,
 	)
 
 def _make(
@@ -173,6 +195,7 @@ def _make(
 	send_after=None,
 	print_language=None,
 	now=False,
+	in_reply_to=None,
 ) -> dict[str, str]:
     """Internal method to make a new communication that ignores Permission checks."""
 
@@ -204,9 +227,12 @@ def _make(
 			"has_attachment": 1 if attachments else 0,
 			"communication_type": communication_type,
 			"send_after": send_after,
+			"in_reply_to": in_reply_to,
 		}
 	)
     comm.flags.skip_add_signature = not add_signature
+    if cint(send_email) and not (recipients or cc or bcc):
+        frappe.throw(frappe._("At least one recipient is required"))
     comm.insert(ignore_permissions=True)
 
     if attachments:
