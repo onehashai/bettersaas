@@ -1,6 +1,5 @@
 import quopri
 from functools import cached_property
-from urllib.parse import parse_qs, urlparse
 
 import frappe
 import requests
@@ -65,17 +64,7 @@ class SendMailContext(FrappeSendMailContext):
 
         url = file.file_url
         if "frappe_s3_attachment.controller.generate_file" in url:
-            query = parse_qs(urlparse(url).query)
-            endpoint = get_url("/api/method/frappe_s3_attachment.controller.generate_signed_url")
-            response = requests.get(
-                endpoint,
-                params={"key": query.get("key", [None])[0], "file_name": query.get("file_name", [None])[0]},
-                timeout=30,
-            )
-            response.raise_for_status()
-            url = response.json().get("message")
-            if not url:
-                frappe.throw(frappe._("Could not get a signed URL for the email attachment."))
+            return file.get_content()
 
         with requests.get(url, stream=True, timeout=30) as response:
             response.raise_for_status()
