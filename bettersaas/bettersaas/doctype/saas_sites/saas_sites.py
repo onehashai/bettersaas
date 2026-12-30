@@ -7,6 +7,7 @@ import os
 import requests
 import ipaddress
 import re
+import shlex
 import subprocess as sp
 from markupsafe import Markup, escape
 from bettersaas.contexts.user_context import get_user_context
@@ -279,6 +280,9 @@ def setup_site(*args, **kwargs):
 
     if not subdomain:
         return "SUBDOMAIN_NOT_PROVIDED"
+    # used in shell commands and in a path under sites/
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", subdomain):
+        return "INVALID_SUBDOMAIN"
     if check_subdomain(subdomain).get("status") == "failed":
         return "INVALID_SUBDOMAIN"
 
@@ -335,6 +339,8 @@ def setup_site(*args, **kwargs):
     target_site = frappe.get_doc(
         "SaaS Stock Sites", stock_sites[0]["name"], ignore_permissions=True
     )
+    # everything a visitor typed is quoted before it reaches the shell
+    quoted_site = shlex.quote(new_site)
     commands = []
     commands.append(
         "bench --site {} clear-cache".format(
@@ -343,54 +349,55 @@ def setup_site(*args, **kwargs):
     )
     commands.append(
         "bench --site {} set-admin-password {}".format(
-            target_site.subdomain + "." + frappe.conf.domain, admin_password
+            target_site.subdomain + "." + frappe.conf.domain,
+            shlex.quote(admin_password),
         )
     )
     commands.append(
         "bench setup add-domain {} --site {} ".format(
-            new_site, target_site.subdomain + "." + frappe.conf.domain
+            quoted_site, target_site.subdomain + "." + frappe.conf.domain
         )
     )
     sites_path = os.path.join(frappe_utils.get_bench_path(), "sites")
     commands.append(
         "cd {} && mv {}.{} {}".format(
-            sites_path, target_site.subdomain, frappe.conf.domain, new_site
+            sites_path, target_site.subdomain, frappe.conf.domain, quoted_site
         )
     )
     if kwargs["country"] == "IN":
         commands.append(
             "bench --site {} set-config min_license {}".format(
-                new_site, saas_settings.default_license_limit_in
+                quoted_site, saas_settings.default_license_limit_in
             )
         )
     else:
         commands.append(
             "bench --site {} set-config min_license {}".format(
-                new_site, saas_settings.default_license_limit
+                quoted_site, saas_settings.default_license_limit
             )
         )
     commands.append(
         "bench --site {} set-config max_email {}".format(
-            new_site, saas_settings.default_email_limit
+            quoted_site, saas_settings.default_email_limit
         )
     )
     commands.append(
         "bench --site {} set-config max_storage {}".format(
-            new_site, saas_settings.default_storage_limit
+            quoted_site, saas_settings.default_storage_limit
         )
     )
     commands.append(
-        "bench --site {} set-config customer_email {}".format(new_site, email)
+        "bench --site {} set-config customer_email {}".format(quoted_site, shlex.quote(email))
     )
     commands.append(
-        "bench --site {} set-config site_name {}".format(new_site, new_site)
+        "bench --site {} set-config site_name {}".format(quoted_site, quoted_site)
     )
     commands.append(
-        "bench --site {} set-config country {}".format(new_site, kwargs["country"])
+        "bench --site {} set-config country {}".format(quoted_site, shlex.quote(kwargs["country"]))
     )
     commands.append(
         "bench --site {} set-config created_on {}".format(
-            new_site, frappe_utils.nowdate()
+            quoted_site, frappe_utils.nowdate()
         )
     )
     commands.append(
@@ -399,8 +406,8 @@ def setup_site(*args, **kwargs):
         )
     )
 
-    commands.append("bench --site {} enable-scheduler".format(new_site))
-    commands.append("bench --site {} set-maintenance-mode off".format(new_site))
+    commands.append("bench --site {} enable-scheduler".format(quoted_site))
+    commands.append("bench --site {} set-maintenance-mode off".format(quoted_site))
     commands.append("bench setup nginx --yes")
     execute_commands(commands)
 
