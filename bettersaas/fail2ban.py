@@ -3,15 +3,14 @@ import subprocess
 import os
 from frappe.utils import get_bench_path
 
-JAIL_NAME = "nginx-proxy"
 IGNORE_IP_FILE = os.path.join(get_bench_path(), "ignoreips.list")
 
 
-def get_admin_password():
-    password = frappe.conf.get("sudo_password")
-    if not password:
-        frappe.throw("Root password not found in site configuration.")
-    return password
+def run_ignoreip(action, ip):
+    # Root-owned helper, the only command the bench user may run through sudo without a password.
+    subprocess.run(
+        ["sudo", "-n", "/usr/local/sbin/fail2ban-ignoreip", action, str(ip)], check=True
+    )
 
 
 def get_current_ignore_ips():
@@ -40,8 +39,7 @@ def set_ignore_ips(ip_list):
 
     for ip in ip_list:
         try:
-            cmd = f"echo {get_admin_password()} | sudo -S fail2ban-client set {JAIL_NAME} addignoreip {ip}"
-            subprocess.call(cmd, shell=True)
+            run_ignoreip("add", ip)
         except Exception as e:
             frappe.log_error("Error occurred while addignoreip", e)
 
@@ -56,8 +54,7 @@ def remove_ignore_ips(ip_list):
 
     for ip in ip_list:
         try:
-            cmd = f"echo {get_admin_password()} | sudo -S fail2ban-client set {JAIL_NAME} delignoreip {ip}"
-            subprocess.call(cmd, shell=True)
+            run_ignoreip("del", ip)
         except Exception as e:
             frappe.log_error("Error occurred while delignoreip", e)
 

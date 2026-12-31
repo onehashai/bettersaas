@@ -23,6 +23,7 @@ from bettersaas.remote_management import is_enterprise_site, update_desired_stat
 
 @frappe.whitelist()
 def get_users_list(site_name):
+    frappe.only_for("System Manager")
     from frappe.frappeclient import FrappeClient
 
     site = frappe.db.get("SaaS Sites", filters={"site_name": site_name})
@@ -473,12 +474,6 @@ def update_limits(*args, **kwargs):
                 )
             )
     os.system(" & ".join(commands))
-
-
-@frappe.whitelist()
-def get_decrypted_password(*args, **kwargs):
-    site = frappe.db.get("SaaS Sites", filters={"site_name": kwargs["site_name"]})
-    return decrypt(site.encrypted_password, frappe.conf.enc_key)
 
 
 def insert_backup_record(site, backup_path, backup_size, encrypt_backup, frequency):
