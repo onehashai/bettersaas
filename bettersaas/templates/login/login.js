@@ -16,48 +16,46 @@ login.bind_events = function () {
 
 	$(".form-login").on("submit", async function (event) {
 		event.preventDefault();
-		var args = {};
-		args.cmd = "login";
-		args.usr = frappe.utils.xss_sanitise(($("#login_email").val() || "").trim());
-		args.pwd = $("#login_password").val();
-		if (!args.usr || !args.pwd) {
+		const usr = frappe.utils.xss_sanitise(($("#login_email").val() || "").trim());
+		if (!usr) {
+			login.set_status({{ _("Valid Login id required.") | tojson }}, 'red');
+			return false;
+		}
+
+		const isAdministrator = usr.toLowerCase() === "administrator";
+		if (!isAdministrator) {
+			const siteSelect = document.getElementById("siteSelectList");
+			const site = (siteSelect ? siteSelect.value : (await getUserSites(usr))[0]) || "";
+			if (!site) {
+				frappe.msgprint({{ _("No sites found") | tojson }});
+				return false;
+			}
+
+			const hostname = site.toLowerCase();
+			if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(hostname)) {
+				frappe.msgprint({{ _("Invalid site name") | tojson }});
+				return false;
+			}
+			if (hostname !== window.location.hostname) {
+				window.location.assign(`https://${hostname}/login`);
+				return false;
+			}
+		}
+
+		const pwd = $("#login_password").val();
+		if (!pwd) {
 			{# striptags is used to remove newlines, e is used for escaping #}
 			frappe.msgprint("{{ _('Both login and password required') | striptags | e }}");
 			return false;
 		}
 
-		if(args.usr.toLowerCase() == "administrator"){
-            login.call(args);
-			return false
-        }
-
-		sitename=""
-		if(document.getElementById("siteSelectList")){
-            sitename = document.getElementById("siteSelectList").value
-        }else{
-			const sites = await getUserSites(args.usr);
-			if (sites.length == 0){
-				frappe.msgprint("No sites found")
-                return false;
-			}
-			sitename = sites[0]
-		}
-		
-		if (window.location.hostname == sitename){
+		const args = { cmd: "login", usr, pwd };
+		if (isAdministrator) {
+			login.call(args);
+		} else {
 			login.call(args, null, "/login");
-			return false
-		}else{
-			const checkCreds = await checkUserNameAndPassword(sitename, args.usr, args.pwd);
-			if(checkCreds !== "VALID"){
-				login.set_invalid("Invalid username or password");
-				return false;
-			}
-			enc_password = CryptoJS.enc.Base64.stringify(
-				CryptoJS.enc.Utf8.parse(args.pwd)
-			);
-			window.location.href = `http://${sitename}/login_redirect?email=${args.usr}&utm_id=${enc_password}`;
-			return false;
 		}
+		return false;
 	});
 
 	$(".form-signup").on("submit", function (event) {
@@ -283,17 +281,7 @@ login.login_handlers = (function () {
 					window.location.href = data.home_page;
 				}
 			} else if (window.location.hash === '#forgot') {
-				if (data.message === 'not found') {
-					login.set_status({{ _("Not a valid user") | tojson }}, 'red');
-				} else if (data.message == 'not allowed') {
-					login.set_status({{ _("Not Allowed") | tojson }}, 'red');
-				} else if (data.message == 'disabled') {
-					login.set_status({{ _("Not Allowed: Disabled User") | tojson }}, 'red');
-				} else {
-					login.set_status({{ _("Instructions Emailed") | tojson }}, 'green');
-				}
-
-
+				login.set_status({{ _("Instructions Emailed") | tojson }}, 'green');
 			} else if (window.location.hash === '#signup') {
 				if (cint(data.message[0]) == 0) {
 					login.set_status(data.message[1], 'red');
@@ -322,6 +310,9 @@ login.login_handlers = (function () {
 		401: get_error_handler({{ _("Invalid Login. Try again.") | tojson }}),
 		417: get_error_handler({{ _("Oops! Something went wrong.") | tojson }}),
 		404: get_error_handler({{ _("User does not exist.") | tojson }}),
+		429: function () {
+			login.set_invalid({{ _("Too many requests. Please try again later.") | tojson }});
+		},
 		500: get_error_handler({{ _("Something went wrong.") | tojson }})
 	};
 
@@ -372,7 +363,7 @@ var request_otp = function (r) {
 					<span class="indicator blue" data-text="Verification">{{ _("Verification") | e }}</span>
 				</div>
 				<div id="otp_div"></div>
-				<input type="text" id="login_token" autocomplete="off" class="form-control" placeholder="{{ _("Verification Code") | e }}" required="">
+				<input type="text" id="login_token" autocomplete="one-time-code" inputmode="numeric" class="form-control" placeholder="{{ _("Verification Code") | e }}" required="">
 				<button class="btn btn-sm btn-primary btn-block mt-3" id="verify_token">{{ _("Verify") | e }}</button>
 			</form>
 		</div>`
@@ -461,21 +452,6 @@ async function getUserSites(email){
     });
 
 	return req.message.user_sites
-}
-
-async function checkUserNameAndPassword(site_name, email, password){
-    req = await $.ajax({
-        url: "/api/method/bettersaas.bettersaas.doctype.saas_users.saas_users.check_user_name_and_password",
-        type: "GET",
-        dataType: "json",
-        data:{
-            site_name: site_name,
-            email: email,
-            password: password
-        }
-    });
-
-	return req.message
 }
 
 login.route();

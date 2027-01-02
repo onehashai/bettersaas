@@ -24,6 +24,7 @@ from bettersaas.remote_management import is_enterprise_site, update_desired_stat
 
 @frappe.whitelist()
 def get_users_list(site_name):
+    frappe.only_for("System Manager")
     from frappe.frappeclient import FrappeClient
 
     site = frappe.db.get("SaaS Sites", filters={"site_name": site_name})
@@ -166,6 +167,7 @@ def login(name):
 
 @frappe.whitelist()
 def disable_enable_site(site_name, status):
+    frappe.only_for("System Manager")
     if is_enterprise_site(site_name):
         command = update_desired_state(
             site_name,
@@ -186,13 +188,13 @@ def disable_enable_site(site_name, status):
     if status == "Active":
         commands.append(
             "bench --site {site_name} set-maintenance-mode on".format(
-                site_name=site_name
+                site_name=shlex.quote(site_name)
             )
         )
     else:
         commands.append(
             "bench --site {site_name} set-maintenance-mode off".format(
-                site_name=site_name
+                site_name=shlex.quote(site_name)
             )
         )
     execute_commands(commands)
@@ -456,6 +458,7 @@ def check_site_created(*args, **kwargs):
 
 @frappe.whitelist()
 def update_limits(*args, **kwargs):
+    frappe.only_for("System Manager")
     values = {
         key: value
         for key, value in kwargs.items()
@@ -476,16 +479,10 @@ def update_limits(*args, **kwargs):
         if key in ["min_license", "max_email", "max_storage"]:
             commands.append(
                 "bench --site {} set-config {} {}".format(
-                    kwargs["site_name"], key, value
+                    shlex.quote(kwargs["site_name"]), key, shlex.quote(str(value))
                 )
             )
     os.system(" & ".join(commands))
-
-
-@frappe.whitelist()
-def get_decrypted_password(*args, **kwargs):
-    site = frappe.db.get("SaaS Sites", filters={"site_name": kwargs["site_name"]})
-    return decrypt(site.encrypted_password, frappe.conf.enc_key)
 
 
 def insert_backup_record(site, backup_path, backup_size, encrypt_backup, frequency):

@@ -25,16 +25,6 @@ def get_stock_sites():
 
 
 @frappe.whitelist(allow_guest=True)
-def check_user_name_and_password(site_name, email, password):
-    try:
-        conn = FrappeClient("http://" + site_name, email, password)
-        if conn:
-            return "VALID"
-    except Exception as e:
-        return "INVALID"
-
-
-@frappe.whitelist(allow_guest=True)
 def get_user_sites(email):
     if not email:
         return
@@ -49,13 +39,8 @@ def get_user_sites(email):
                 break
 
     if email.strip().endswith("@onehash.ai"):
-        admin_site = frappe.conf.admin_url
-        conn = FrappeClient(
-            "http://" + admin_site, "Administrator", frappe.conf.administrator_password
-        )
-        user = conn.get_list("User", fields=["name", "email"], filters={"email": email})
-        if user:
-            user_sites.append(admin_site)
+        if frappe.db.exists("User", {"email": email}):
+            user_sites.append(frappe.conf.admin_url)
 
     return {"user_sites": user_sites}
 
